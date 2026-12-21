@@ -12,9 +12,24 @@
 #include "harddisk.h"
 #include "file_system.h"
 #include "serial_port.h"
+#include "multiprocessor.h"
 
+// Application Processor를 위한 main함수
+void MainForApplicationProcessor(void);
 
+// Bootstarp Processor용 C언어 커널 엔트리 포인트
 void main(){
+
+    // 부트 로더에 있는 BSP 플래그를 읽어서 Application Processor이면
+    // 해당 코어용 초기화 함수로 이동
+    if(*((byte*)BOOTSTRAPPROCESSOR_FLAGADDRESS) == 0)
+    {
+        MainForApplicationProcessor();
+    }
+
+    // Bootstrap Processor가 부팅을 완료했으므로, 0x7c09에 있는 Bootstrap Processor를
+    // 나타내는 플래그를 0으로 설정하여 Application Processor용으로 코드 실행 경로를 변경
+    *((byte*)BOOTSTRAPPROCESSOR_FLAGADDRESS) = 0;
 
     // 콘솔 초기화 후 작업 수행
     kInitializeConsole(0, 10);
@@ -90,4 +105,32 @@ void main(){
     //kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE, 0, 0,
     //            (qword)kIdleTask);
     kStartConsoleShell();
+}
+
+// Application Processor용 C언어 커널 엔트리 포인트
+void MainForApplicationProcessor(void)
+{
+    qword qwTickCount;
+
+    // GDT 테이블을 설정
+    kLoadGDTR(GDTR_STARTADDRESS);
+
+    // TSS 디스크립터를 설정. TSS 세그먼트와 디스크립터를 Application Processor의
+    // 수만큼 생성했으므로, APIC ID를 이용하여 TSS 디스크립터를 할당
+    kLoadTR(GDT_TSSSEGMENT + (kGetAPICID() * sizeof(GDTENTRY16)));
+
+    // IDT 테이블을 설정
+    kLoadIDTR(IDTR_STARTADDRESS);
+
+    // 1초마다 한번씩 메시지를 출력
+    qwTickCount = kGetTickCount();
+    while(1)
+    {
+        if(kGetTickCount() - qwTickCount > 1000)
+        {
+            qwTickCount = kGetTickCount();
+
+            kPrintf("Application Processor[APIC id: %d] Is Activatied\n", kGetAPICID());
+        }
+    }
 }

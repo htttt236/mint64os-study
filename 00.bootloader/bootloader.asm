@@ -9,6 +9,7 @@ jmp 0x0000:start
 
 TOTAL_SECTOR_COUNT:    dw MACRO_TOTAL_SECTOR_COUNT
 KERNEL32_SECTOR_COUNT: dw MACRO_KERNEL32_SECTOR_COUNT
+BOOTSTRAP_PROCESSOR:   db 0x01  ; Bootstrap Processor인지 여부
 
 start:
     xor ax, ax

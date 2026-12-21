@@ -15,6 +15,8 @@
 #include "ramdisk.h"
 #include "serial_port.h"
 #include "mp_configuration_table.h"
+#include "local_apic.h"
+#include "multiprocessor.h"
 
 
 // 커맨드 테이블 정의
@@ -60,6 +62,7 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
     {"flush", "Flush File System Cache", kFlushCache},
     {"download", "Download Data From Serial, ex) download a.txt", kDownloadFile},
     {"showmpinfo", "Show MP Configuration Table Information", kShowMPConfigurationTable},
+    {"startap", "Start Application Processor", kStartApplicationProcessor},
 };
 
 // 셸의 메인 루프
@@ -2073,4 +2076,19 @@ static void kDownloadFile(const char* pcParameterBuffer)
 static void kShowMPConfigurationTable(const char* pcParameterBuffer)
 {
     kPrintMPConfigurationTable();
+}
+
+// AP(Application Processor)를 시작
+static void kStartApplicationProcessor()
+{
+    // AP를 깨움
+    if(kStartUpApplicationProcessor() == false)
+    {
+        kPrintf("Application Processor Start Fail\n");
+        return;
+    }
+    kPrintf("Application Processor Start Success\n");
+
+    // BSP(Bootstrap Processor)의 APIC ID 출력
+    kPrintf("Bootstrap Processor[APIC ID: %d] Start Application Processor\n", kGetAPICID());
 }

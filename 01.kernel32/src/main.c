@@ -7,9 +7,21 @@ bool kInitializeKernel64Area();
 bool kIsMemoryEnough();
 void kCopyKernel64ImageTo2Mbyte();
 
+// Bootstarp Processor 여부가 저장된 어드레스, 부트 로더 영역의 앞쪽에 위치
+#define BOOTSTRAPPROCESSOR_FLAGADDRESS  0x7C09
+
+
 void main(){
     dword dwEAX, dwEBX, dwECX, dwEDX;
     char vcVendorString[13] = {0};
+
+    // Application Processor이면 아래 코드를 생략하고 바로 64비트 모드로 전환
+    if(*((byte*)BOOTSTRAPPROCESSOR_FLAGADDRESS) == 0)
+    {
+        kSwitchAndExecute64bitKernel();
+        while(true);
+    }
+
 
     kPrintString(0, 3, "C language kernel start");
 
