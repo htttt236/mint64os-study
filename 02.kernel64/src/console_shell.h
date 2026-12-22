@@ -79,6 +79,8 @@ static void kDownloadFile(const char* pcParameterBuffer);
 static void kShowMPConfigurationTable(const char* pcParameterBuffer);
 static void kShowMPConfigurationTable(const char* pcParameterBuffer);
 static void kStartApplicationProcessor();
+static void kStartSymmetricIOMode(const char* pcParameterBuffer);
+static void kShowIRQINTINMappingTable(const char* pcParameterBuffer);
 
 
 #endif /*__CONSOLE_SHELL__*/

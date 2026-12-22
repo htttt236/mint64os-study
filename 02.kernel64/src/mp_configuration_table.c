@@ -1,7 +1,7 @@
 #include "mp_configuration_table.h"
 #include "console.h"
 #include "utility.h"
-
+#include "io_apic.h"
 
 // MP 설정 테이블을 관리하는 자료구조
 static MPCONFIGURATIONMANAGER gs_stMPConfigurationManager = {0,};
@@ -14,10 +14,10 @@ bool kFindMPFloatingPointerAddress(qword* pstAddress)
     qword qwSystemBaseMemory;
 
     // 확장 BIOS 데이터 영역과 시스템 기본 메모리를 출력
-    kPrintf("Extended BIOS Data Area = [0x%X]\n",
-            (dword)(*(word*)0x040e) * 16);
-    kPrintf("System Base Address = [0x%X]\n",
-            (dword)(*(word*)0x0413) * 1024);
+    // kPrintf("Extended BIOS Data Area = [0x%X]\n",
+    //         (dword)(*(word*)0x040e) * 16);
+    // kPrintf("System Base Address = [0x%X]\n",
+    //         (dword)(*(word*)0x0413) * 1024);
     
     // 확장 BIOS 데이터 영역을 검색하여 MP 플로팅 포인터를 찾음
     // 확장 BIOS 데이터 영역은 0x04e에서 세그먼트의 시작 어드레스를 찾을 수 있음
@@ -31,8 +31,8 @@ bool kFindMPFloatingPointerAddress(qword* pstAddress)
     {
         if(kMemCmp(pcMPFloatingPointer, "_MP_", 4) == 0)
         {
-            kPrintf("MP Floating Pointer Is In EDBA, [0x%X] Address\n",
-                    (qword)pcMPFloatingPointer);
+            // kPrintf("MP Floating Pointer Is In EDBA, [0x%X] Address\n",
+            //         (qword)pcMPFloatingPointer);
             *pstAddress = (qword) pcMPFloatingPointer;
             return true;
         }
@@ -51,8 +51,8 @@ bool kFindMPFloatingPointerAddress(qword* pstAddress)
     {
         if(kMemCmp(pcMPFloatingPointer, "_MP_", 4) == 0)
         {
-            kPrintf("MP Floating Pointer Is In System Base Memory, [0x%X] Address\n",
-                    (qword)pcMPFloatingPointer);
+            // kPrintf("MP Floating Pointer Is In System Base Memory, [0x%X] Address\n",
+            //         (qword)pcMPFloatingPointer);
             *pstAddress = (qword) pcMPFloatingPointer;
             return true;
         }
@@ -64,8 +64,8 @@ bool kFindMPFloatingPointerAddress(qword* pstAddress)
     {
         if(kMemCmp(pcMPFloatingPointer, "_MP_", 4) == 0)
         {
-            kPrintf("MP Floating Pointer Is In ROM, [0x%X] Address\n",
-                    pcMPFloatingPointer);
+            // kPrintf("MP Floating Pointer Is In ROM, [0x%X] Address\n",
+            //         pcMPFloatingPointer);
             *pstAddress = (qword) pcMPFloatingPointer;
             return true;
         }
@@ -429,6 +429,99 @@ void kPrintMPConfigurationTable()
             kPrintf("\n");
         }
     }
+}
+
+// ISA 버스가 연결된 I/O APIC 엔트리를 검색
+// kAnalysisMPConfigurationTable() 함수를 먼저 호출한 뒤 사용해야 함
+IOAPICENTRY* kFindIOAPICEntryForISA()
+{
+    MPCONFIGURATIONMANAGER* pstMPManager;
+    MPCONFIGURATIONTABLEHEADER* pstMPHeader;
+    IOINTERRUPTASSIGNMENTENTRY* pstIOAssignmentEntry;
+    IOAPICENTRY* pstIOAPICEntry;
+    qword qwEntryAddress;
+    byte bEntryType;
+    bool bFind = false;
+    
+    // MP 설정 테이블 헤더의 시작 어드레스와 엔트리의 시작 어드레스를 저장
+    pstMPHeader = gs_stMPConfigurationManager.pstMPConfigurationTableHeader;
+    qwEntryAddress = gs_stMPConfigurationManager.qwBaseEntryStartAddress;
+
+    //==========================================================================
+    // ISA 버스와 관련된 I/O 인터럽트 지정 엔트리를 검색
+    //==========================================================================
+    // 모든 엔트리를 돌면서 ISA 버스와 관련된 I/O 인터럽트 지정 엔트리만 검색
+    for(int i=0; (i<pstMPHeader->wEntryCount) && (bFind == false); i++)
+    {
+        bEntryType = *(byte*)qwEntryAddress;
+        switch (bEntryType)
+        {
+            // 프로세스 엔트리는 무시
+        case MP_ENTRYTYPE_PROCESSOR:
+            qwEntryAddress += sizeof(PROCESSORENTRY);
+            break;
+        
+            // 버스 엔트리, I/O APIC 엔트리, 로컬 인터럽트 지정 엔트리는 무시
+        case MP_ENTRYTYPE_BUS:
+        case MP_ENTRYTYPE_IOAPIC:
+        case MP_ENTRYTYPE_LOCALINTERRUPTASSIGNMENT:
+            qwEntryAddress += 8;
+            break;
+
+            // IO 인터럽트 지정 엔트리이면, ISA 버스에 관련된 엔트리인지 확인
+        case MP_ENTRYTYPE_IOINTERRUPTASSIGNMENT:
+            pstIOAssignmentEntry = (IOINTERRUPTASSIGNMENTENTRY*)qwEntryAddress;
+            // MP Configuration Manager 자료구조에 저장된 ISA 버스 ID와 비교
+            if(pstIOAssignmentEntry->bSourceBUSID == gs_stMPConfigurationManager.bISABusID)
+            {
+                bFind = true;
+            }
+            qwEntryAddress += sizeof(IOINTERRUPTASSIGNMENTENTRY);
+            break;
+        }
+    }
+
+    // 여기까지 왔는데 못 찾았다면 null을 반환
+    if(bFind == false)
+    {
+        return null;
+    }
+
+    //==========================================================================
+    // ISA 버스와 관련된 I/O APIC를 검색하여 I/O APIC의 엔트리를 반환
+    //==========================================================================
+    // 다시 엔트리를 돌면서 IO 인터럽트 지정 엔트리에 저장된 I/O APIC의 ID와 일치하는
+    // 엔트리를 검색
+    qwEntryAddress = gs_stMPConfigurationManager.qwBaseEntryStartAddress;
+    for(int i=0; i<pstMPHeader->wEntryCount; i++)
+    {
+        bEntryType = *(byte*)qwEntryAddress;
+        switch (bEntryType)
+        {
+            // 프로세스 엔트리는 무시
+        case MP_ENTRYTYPE_PROCESSOR:
+            qwEntryAddress += sizeof(PROCESSORENTRY);
+            break;
+        
+            // 버스 엔트리, IO 인터럽트 지정 엔트리, 로컬 인터럽트 지정 엔트리는 무시
+        case MP_ENTRYTYPE_BUS:
+        case MP_ENTRYTYPE_IOINTERRUPTASSIGNMENT:
+        case MP_ENTRYTYPE_LOCALINTERRUPTASSIGNMENT:
+            qwEntryAddress += 8;
+            break;
+
+            // I/O APIC 엔트리이면 ISA 버스가 연결된 엔트리인지 확인하여 반환
+        case MP_ENTRYTYPE_IOAPIC:
+            pstIOAPICEntry = (IOAPICENTRY*)qwEntryAddress;
+            if(pstIOAPICEntry->bIOAPICID == pstIOAssignmentEntry->bDestinationIOAPICID)
+            {
+                return pstIOAPICEntry;
+            }
+            qwEntryAddress += sizeof(IOINTERRUPTASSIGNMENTENTRY);
+            break;
+        }
+    }
+    return null;
 }
 
 // 프로세서 또는 코어의 개수를 반환

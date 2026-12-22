@@ -7,6 +7,7 @@
 #include "task.h"
 #include "assembly_utility.h"
 #include "harddisk.h"
+#include "local_apic.h"
 
 
 void kCommonExceptionHandler(int iVectorNumber, qword qwErrorcode){
@@ -36,8 +37,11 @@ void kCommonInterruptHandler(int iVectorNumber){
     g_iCommonInterruptCount = (g_iCommonInterruptCount + 1) % 10;
     kPrintStringXY(70, 0, vcBuffer);
 
-    // EOI 전송
+    // PIC 컨트롤러로 EOI 전송
     kSendEOIToPIC(iVectorNumber - PIC_IRQSTARTVECTOR);
+
+    // 로컬 APIC로 EOI 전송
+    kSendEOIToLocalAPIC();
 }
 
 // 키보드 인터럽트의 핸들러
@@ -62,8 +66,11 @@ void kKeyboardHandler(int iVectorNumber){
         kConvertScanCodeAndPutQueue(bTemp);
     }
 
-    // EOI 전송
+    // PIC 컨트롤러로 EOI 전송
     kSendEOIToPIC(iVectorNumber - PIC_IRQSTARTVECTOR);
+
+    // 로컬 APIC로 EOI 전송
+    kSendEOIToLocalAPIC();
 }
 
 // 타이머 인터럽트의 핸들러
@@ -82,8 +89,11 @@ void kTimerHandler(int iVectorNumber){
     kPrintStringXY( 70, 0, vcBuffer );
     //=========================================================================
 
-    //EOI 전송
+    // PIC 컨트롤러로 EOI 전송
     kSendEOIToPIC(iVectorNumber - PIC_IRQSTARTVECTOR);
+
+    // 로컬 APIC로 EOI 전송
+    kSendEOIToLocalAPIC();
 
     // 타이머 발생 횟수를 증가
     g_qwTickCount++;
@@ -209,6 +219,9 @@ void kHDDHandler(int iVectorNumber){
     g_iHDDInterruptCount = (g_iHDDInterruptCount + 1) % 10;
     kPrintStringXY(10, 0, vcBuffer);
 
-    // EOI 전송
+    // PIC 컨트롤러로 EOI 전송
     kSendEOIToPIC(iVectorNumber - PIC_IRQSTARTVECTOR);
+
+    // 로컬 APIC로 EOI 전송
+    kSendEOIToLocalAPIC();
 }

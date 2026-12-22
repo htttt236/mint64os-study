@@ -198,6 +198,8 @@ bool kAnalysisMPConfigurationTable();
 MPCONFIGURATIONMANAGER* kGetMPConfigurationManager();
 void kPrintMPConfigurationTable();
 int kGetProcessorCount();
+IOAPICENTRY* kFindIOAPICEntryForISA();
+
 
 
 #endif /*__MP_CONFIGURATION_TABLE_H__*/
