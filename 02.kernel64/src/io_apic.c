@@ -40,7 +40,7 @@ void kSetIOAPICRedirectionEntry(IOREDIRECTIONTABLE* pstEntry, byte bAPICID,
 }
 
 // 인터럽트 입력 핀(INTIN)에 해당하는 I/O 리다이렉션 테이블에서 값을 읽음
-void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE** pstEntry)
+void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry)
 {
     qword* pqwData;
     qword qwIOAPICBaseAddress;
@@ -139,7 +139,7 @@ void kInitializeIORedirectionTable()
     MPCONFIGURATIONMANAGER* pstMPManager;
     MPCONFIGURATIONTABLEHEADER* pstMPHeader;
     IOINTERRUPTASSIGNMENTENTRY* pstIOAssignmentEntry;
-    IOREDIRECTIONTABLE* stIORedirectionEntry;
+    IOREDIRECTIONTABLE stIORedirectionEntry;
     qword qwEntryAddress;
     byte bEntryType;
     byte bDestination;
@@ -242,4 +242,21 @@ void kPrintIRQToINTINMap()
     {
         kPrintf("IRQ[%d] -> INTIN [%d]\n", i, gs_stIOAPICManager.vbIRQToINTINMap[i]);
     }
+}
+
+// IRQ를 로컬 APIC ID로 전달하도록 변경
+void kRoutingIRQToAPICID(int iIRQ, byte bAPICID)
+{
+    IOREDIRECTIONTABLE stEntry;
+
+    // 범위 검사
+    if(iIRQ > IOAPIC_MAXIRQTOINTINMAPCOUNT)
+    {
+        return;
+    }
+
+    // 설정된 I/O 리다이렉션 테이블을 읽어서 목적지(Destination) 필드만 수정
+    kReadIOAPICRedirectionTable(gs_stIOAPICManager.vbIRQToINTINMap[iIRQ], &stEntry);
+    stEntry.bDestination = bAPICID;
+    kWriteIOAPICRedirectionTable(gs_stIOAPICManager.vbIRQToINTINMap[iIRQ], &stEntry);
 }

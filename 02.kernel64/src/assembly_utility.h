@@ -24,5 +24,7 @@ void kLoadFPUContext(void* pvFPUContext);
 void kSetTS();
 void kClearTS();
 void kEnableGlobalLocalAPIC();
+void kPause();
+
 
 #endif /*__ASSEMBLY_UTILITY_H__*/

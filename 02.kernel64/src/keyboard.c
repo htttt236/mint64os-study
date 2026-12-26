@@ -183,14 +183,7 @@ bool kChangeKeyboardLED(bool bCapsLockOn, bool bNumLockOn, bool bScrollLockOn){
 }
 
 // 키보드 상태
-static KEYBOARDMANAGER gs_stKeyboardManager = { 
-    false,  // bShiftDown
-    false,  // bCapsLockOn
-    true,   // bNumLockOn
-    false,  // bScrollLockOn
-    false,  // bExtendedCodeIn
-    0       // iSkipCountForPause
-};
+static KEYBOARDMANAGER gs_stKeyboardManager = {0, };
 // 키를 저장하는 큐와 버퍼 정의
 static QUEUE gs_stKeyQueue;
 static KEYDATA gs_vstKeyQueueBuffer[KEY_MAXQUEUECOUNT];
@@ -451,6 +444,12 @@ bool kInitializeKeyboard(){
     // 큐 초기화
     kInitializeQueue(&gs_stKeyQueue, gs_vstKeyQueueBuffer, KEY_MAXQUEUECOUNT, 
         sizeof(KEYDATA));
+
+    // 스핀락 초기화
+    kInitializeSpinLock(&(gs_stKeyboardManager.stSpinLock));
+
+    gs_stKeyboardManager.bNumLockOn = true;
+
     // 키보드 활성화
     return kActivateKeyboard();
 }
@@ -459,21 +458,20 @@ bool kInitializeKeyboard(){
 bool kConvertScanCodeAndPutQueue(byte bScanCode){
     KEYDATA stData;
     bool bResult = false;
-    bool bPreviousInterrupt;
 
     // 스캔 코드를 키 데이터에 삽입
     stData.bScanCode = bScanCode;
 
     // 스캔 코드를 ASCII 코드와 키 상태로 변환하여 키 데이터에 삽입
     if(kConvertScanCodeToASCIICode(bScanCode, &(stData.bASCIICode), 
-        &(stData.bFlags)) == true){
-        
-        // 임계 영역 시작
-        bPreviousInterrupt = kLockForSystemData();
+        &(stData.bFlags)) == true)
+    {
+        //임계 영역 시작
+        kLockForSpinLock(&(gs_stKeyboardManager.stSpinLock));
         // 키 큐에 삽입
         bResult = kPutQueue(&gs_stKeyQueue, &stData);
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousInterrupt);
+        kUnlockForSpinLock(&(gs_stKeyboardManager.stSpinLock));
     }
     return bResult;
 }
@@ -481,19 +479,14 @@ bool kConvertScanCodeAndPutQueue(byte bScanCode){
 // 키 큐에서 키 데이터를 제거
 bool kGetKeyFromKeyQueue(KEYDATA* pstData){
     bool bResult;
-    bool bPreviousInterrupt;
 
-    // 큐가 비었으면 키 데이터를 꺼낼 수 없음
-    if(kIsQueueEmpty(&gs_stKeyQueue) == true){
-        return false;
-    }
     // 임계 영역 시작
-    bPreviousInterrupt = kLockForSystemData();
+    kLockForSpinLock(&(gs_stKeyboardManager.stSpinLock));
 
     // 키 큐에서 키 데이터 제거
     bResult = kGetQueue(&gs_stKeyQueue, pstData);
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousInterrupt);
+    kUnlockForSpinLock(&(gs_stKeyboardManager.stSpinLock));
     return bResult;
 }

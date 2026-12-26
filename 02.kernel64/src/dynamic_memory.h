@@ -2,6 +2,7 @@
 #define __DYNAMIC_MEMORy_H__
 
 #include "types.h"
+#include "synchronization.h"
 
 // 동적 메모리 영역의 시작 어드레스, 1Mbyte 단위로 정렬
 #define DYNAMICMEMORY_START_ADDRESS     ( ( TASK_STACKPOOLADDRESS + \
@@ -22,6 +23,9 @@ typedef struct kBitmapStruct{
 
 // 버디 블록을 관리하는 자료구조
 typedef struct kDynamicMemoryManagerStruct{
+    // 자류구조 동기화를 위한 스핀락
+    SPINLOCK stSpinLock;
+
     // 블록 리스트의 총 개수와 가장 크기가 작은 블록의 개수, 그리고 할당된 메모리 크기
     int iMaxLevelCount;
     int iBlockCountOfSmallestBlock;

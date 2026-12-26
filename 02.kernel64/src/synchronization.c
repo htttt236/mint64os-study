@@ -3,6 +3,7 @@
 #include "task.h"
 #include "utility.h"
 #include "assembly_utility.h"
+#include "multiprocessor.h"
 
 
 // 시스템 전역에서 사용하는 데이터를 위한 잠금 함수
@@ -61,4 +62,85 @@ void kUnlock(MUTEX* pstMutex){
     pstMutex->qwTaskID = TASK_INVALIDID;
     pstMutex->dwLockCount = 0;
     pstMutex->bLockFlag = false;
+}
+
+
+// 스핀락을 초기화
+void kInitializeSpinLock(SPINLOCK* pstSpinLock)
+{
+    // 잠김 플래그와 횟수, APIC IC, 인터럽트 플래그를 초기화
+    pstSpinLock->bLockFlag = false;
+    pstSpinLock->dwLockCount = 0;
+    pstSpinLock->bAPICID = 0xff;
+    pstSpinLock->bInterruptFlag = false;
+}
+
+// 시스템 전역에서 사용하는 데이터를 위한 잠금 함수
+void kLockForSpinLock(SPINLOCK* pstSpinLock)
+{
+    bool bInterruptFlag;
+
+    // 인터럽트를 먼저 비활성화
+    bInterruptFlag = kSetInterruptFlag(false);
+
+    // 이미 잠겨 있다면 내가 잠갔는지 확인하고 그렇다면 잠근 횟수를 증가시킨 뒤 종료
+    if(kTestAndSet(&(pstSpinLock->bLockFlag), 0, 1) == false)
+    {
+        // 자신이 잠갔다면 횟수만 증가시킴
+        if(pstSpinLock->bAPICID == kGetAPICID())
+        {
+            pstSpinLock->dwLockCount++;
+            return;
+        }
+
+        // 자신이 아닌 경우는 잠긴 것이 해제될 때까지 대기
+        while(kTestAndSet(&(pstSpinLock->bLockFlag), 0, 1) == false)
+        {
+            // kTestAndSet() 함수를 계속 호출하여 메모리 버스가 Lock 되는 것을 방지
+            while(pstSpinLock->bLockFlag == true)
+            {
+                kPause();
+            }
+        }
+    }
+
+    // 잠김 설정, 잠김 플래그는 위의 kTestAndSet() 함수에서 처리함
+    pstSpinLock->dwLockCount = 1;
+    pstSpinLock->bAPICID = kGetAPICID();
+
+    // 인터럽트 플래그를 저장하여 unlock 수행 시 복원
+    pstSpinLock->bInterruptFlag = bInterruptFlag;
+}
+
+// 시스템 전역에서 사용하는 데이터를 위한 잠금 해제 함수
+void kUnlockForSpinLock(SPINLOCK* pstSpinLock)
+{
+    bool bInterruptFlag;
+    
+    // 인터럽트를 먼저 비활성화
+    bInterruptFlag = kSetInterruptFlag(false);
+
+    // 스핀락을 잠근 태스크가 아니라면 실패
+    if((pstSpinLock->bLockFlag == false) || (pstSpinLock->bAPICID != kGetAPICID()))
+    {
+        kSetInterruptFlag(bInterruptFlag);
+        return;
+    }
+
+    // 스핀락을 중복으로 잠갔으면 잠긴 횟수만 감소
+    if(pstSpinLock->dwLockCount > 1)
+    {
+        pstSpinLock->dwLockCount--;
+        return;
+    }
+
+    // 스핀락을 해제된 것으로 설정하고 인터럽트 플래그를 복원
+    // 인터럽트 플래그는 미리 저장해두었다가 사용
+    bInterruptFlag = pstSpinLock->bInterruptFlag;
+    pstSpinLock->bAPICID = 0xff;
+    pstSpinLock->dwLockCount = 0;
+    pstSpinLock->bInterruptFlag = false;
+    pstSpinLock->bLockFlag = false;
+
+    kSetInterruptFlag(bInterruptFlag);
 }

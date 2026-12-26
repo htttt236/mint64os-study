@@ -92,11 +92,12 @@ typedef struct kIOAPICManagerStruct
 qword kGetIOAPICBaseAddressOfISA();
 void kSetIOAPICRedirectionEntry(IOREDIRECTIONTABLE* pstEntry, byte bAPICID,
         byte bInterruptMask, byte bFlagsAndDeliveryMode, byte bVector);
-void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE** pstEntry);
+void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry);
 void kWriteIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry);
 void kMaskAllInterruptInIOAPIC();
 void kInitializeIORedirectionTable();
 void kPrintIRQToINTINMap();
+void kRoutingIRQToAPICID(int iIRQ, byte bAPICID);
 
 
 #endif /*__IO_APIC_H__*/

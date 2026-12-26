@@ -81,14 +81,14 @@ TCB* kCreateTask(qword qwFlags, void* pvMemoryAddress, qword qwMemorySize,
                  qword qwEntryPointAddress){
     TCB* pstTask, *pstProcess;
     void* pvStackAddress;
-    bool bPreviousFlag;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
+
     pstTask = kAllocateTCB();
     if(pstTask == null){
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousFlag);
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
         return null;
     }
 
@@ -98,7 +98,7 @@ TCB* kCreateTask(qword qwFlags, void* pvMemoryAddress, qword qwMemorySize,
     if(pstProcess == null){
         kFreeTCB(pstTask->stLink.qwID);
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousFlag);
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
         return null;
     }
 
@@ -122,7 +122,7 @@ TCB* kCreateTask(qword qwFlags, void* pvMemoryAddress, qword qwMemorySize,
     // 스레드의 ID를 태스크 ID와 동일하게 설정
     pstTask->stThreadLink.qwID = pstTask->stLink.qwID;
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 태스크 ID로 스택 어드레스 계산, 하위 32비트가 스택 풀의 오프셋 역할 수행
     pvStackAddress = (void*)(TASK_STACKPOOLADDRESS + (TASK_STACKSIZE *
@@ -138,13 +138,13 @@ TCB* kCreateTask(qword qwFlags, void* pvMemoryAddress, qword qwMemorySize,
     pstTask->bFPUUsed = false;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 태스크를 준비 리스트에 삽입
     kAddTaskToReadyList(pstTask);
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     return pstTask;
 }
@@ -217,33 +217,34 @@ void kInitializeScheduler(){
 
     // FPU를 사용한 태스크 ID를 유효하지 않은 값으로 초기화
     gs_stScheduler.qwLastFPUUsedTaskID = TASK_INVALIDID;
+
+    // 스핀락 초기화
+    kInitializeSpinLock(&(gs_stScheduler.stSpinLock));
 }
 
 // 현재 수행 중인 태스크를 설정
 void kSetRunningTask(TCB* pstTask){
-    bool bPreviousFlag;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     gs_stScheduler.pstRunningTask = pstTask;
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 }
 
 // 현재 수행 중인 태스크를 반환
 TCB* kGetRunningTask(void){
-    bool bPreviousFlag;
     TCB* pstRunningTask;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     pstRunningTask = gs_stScheduler.pstRunningTask;
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     return pstRunningTask;
 }
@@ -318,14 +319,13 @@ static TCB* kRemoveTaskFromReadyList(qword qwTaskID){
 // 태스크 우선순위 변경
 bool kChangePriority(qword qwTaskID, byte bPriority){
     TCB* pstTarget;
-    bool bPreviousFlag;
 
     if(bPriority >= TASK_MAXREADYLISTCOUNT){
         return false;
     }
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 현재 실행 중인 태스크면 우선순위만 변경
     // PIT 컨트롤러의 인터럽트(IRQ 0)가 발생하여 태스크 전환이 수행될 때 변경된
@@ -353,28 +353,31 @@ bool kChangePriority(qword qwTaskID, byte bPriority){
         }
     }
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
     return true;
 }
 
 // 다른 태스크를 찾아서 전환, 인터럽트나 예외 발생 시 호출 금지
 void kSchedule(){
     TCB* pstRunningTask, *pstNextTask;
-    bool bPreviousFlag;
+    bool bPreviousInterrupt;
 
     // 전환할 태스크가 있어야 함
     if(kGetReadyTaskCount() < 1){
         return;
     }
 
-    // 전환 도중 태스크 전환이 일어나지 않도록 인터럽트 발생하지 못하도록 설정
+    // 전환 도중 인터럽트가 발생하여 태스크 전환이 또 일어나면 곤란하므로 전환하는 동안
+    // 인터럽트가 발생하지 못하도록 설정
+    bPreviousInterrupt = kSetInterruptFlag(false);
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
     // 실행할 다음 태스크 얻기
     pstNextTask = kGetNextTaskToRun();
     if(pstNextTask == null){
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousFlag);
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
+        kSetInterruptFlag(bPreviousInterrupt);
         return;
     }
 
@@ -401,34 +404,41 @@ void kSchedule(){
     // 삽입하고 콘텍스트 전환
     if(pstRunningTask->qwFlags & TASK_FLAGS_ENDTASK){
         kAddListToTail(&(gs_stScheduler.stWaitList), pstRunningTask);
+        // 임계 영역 끝
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
+
+        // 태스크 전환
         kSwitchContext(null, &(pstNextTask->stContext));
     }
     else{
         kAddTaskToReadyList(pstRunningTask);
+        // 임계 영역 끝
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
+
+        // 태스크 전환
         kSwitchContext(&(pstRunningTask->stContext), &(pstNextTask->stContext));
     }
 
     // 프로세서 사용 시간을 업데이트
     gs_stScheduler.iProcessorTime = TASK_PROCESSORTIME;
     
-    // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    // 인터럽트 플래그 복원
+    kSetInterruptFlag(bPreviousInterrupt);
 }
 
 // 인터럽트 발생 시 다른 태스크 찾아 전환, 반드시 인터럽트나 예외 발생 시 호출
 bool kScheduleInInterrupt(){
     TCB* pstRunningTask, *pstNextTask;
     char* pcContextAddress;
-    bool bPreviousFlag;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 전환할 태스크가 없으면 종료
     pstNextTask = kGetNextTaskToRun();
     if(pstNextTask == null){
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousFlag);
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
         return false;
     }
 
@@ -456,7 +466,7 @@ bool kScheduleInInterrupt(){
         kAddTaskToReadyList(pstRunningTask);
     }
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 다음에 수행할 태스크가 FPU를 쓴 태스크가 아니라면 TS 비트 설정
     if(gs_stScheduler.qwLastFPUUsedTaskID != pstNextTask->stLink.qwID){
@@ -494,10 +504,9 @@ bool kIsProcessorTimeExpired(){
 bool kEndTask(qword qwTaskID){
     TCB* pstTarget;
     byte bPriority;
-    bool bPreviousFlag;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 현재 실행 중인 태스크면 EndTask 비트를 설정하고 태스크를 전환
     pstTarget = gs_stScheduler.pstRunningTask;
@@ -506,7 +515,7 @@ bool kEndTask(qword qwTaskID){
         SETPRIORITY(pstTarget->qwFlags, TASK_FLAGS_WAIT);
 
         // 임계 영역 끝
-        kUnlockForSystemData(bPreviousFlag);
+        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
 
         kSchedule();
 
@@ -525,11 +534,11 @@ bool kEndTask(qword qwTaskID){
                 SETPRIORITY(pstTarget->qwFlags, TASK_FLAGS_WAIT);
 
                 // 임계 영역 끝
-                kUnlockForSystemData(bPreviousFlag);
+                kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
                 return true;
             }
             // 임계 영역 끝
-            kUnlockForSystemData(bPreviousFlag);
+            kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
             return false;
         }
 
@@ -538,7 +547,7 @@ bool kEndTask(qword qwTaskID){
         kAddListToTail(&(gs_stScheduler.stWaitList), pstTarget);
     }
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
     return true;
 }
 
@@ -550,10 +559,9 @@ void kExitTask(){
 // 준비 큐에 있는 모든 태스크 수를 반환
 int kGetReadyTaskCount(){
     int iTotalCount = 0;
-    bool bPreviousFlag;
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     // 모든 준비 큐를 확인하여 태스크 개수를 구함
     for(int i=0; i<TASK_MAXREADYLISTCOUNT; i++){
@@ -561,25 +569,24 @@ int kGetReadyTaskCount(){
     }
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
     return iTotalCount;
 }
 
 // 전체 태스크의 수를 반환
 int kGetTaskCount(){
     int iTotalcount;
-    bool bPreviousFlag;
 
     // 준비 큐의 테스크 수를 구한 후, 대기 큐의 태스크 수와 현재 수행 중인 태스크 수를 더함
     iTotalcount = kGetReadyTaskCount();
 
     // 임계 영역 시작
-    bPreviousFlag = kLockForSystemData();
+    kLockForSpinLock(&(gs_stScheduler.stSpinLock));
 
     iTotalcount += kGetListCount(&(gs_stScheduler.stWaitList)) + 1;
 
     // 임계 영역 끝
-    kUnlockForSystemData(bPreviousFlag);
+    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
     return iTotalcount;
 }
 
@@ -639,7 +646,6 @@ void kIdleTask(){
     TCB* pstTask, *pstChildThread, *pstProcess;
     qword qwLastMeasureTickCount, qwLastSpendTickInIdleTask;
     qword qwCurrentMeasureTickCount, qwCurrentSpendTickInIdleTask;
-    bool bPreviousFlag;
     int i, iCount;
     qword qwTaskID;
     void* pstThreadLink;
@@ -675,11 +681,11 @@ void kIdleTask(){
         if(kGetListCount(&(gs_stScheduler.stWaitList)) > 0){
             while(true){
                 // 임계 영역 시작
-                bPreviousFlag = kLockForSystemData();
+                kLockForSpinLock(&(gs_stScheduler.stSpinLock));
                 pstTask = kRemoveListFromHeader(&(gs_stScheduler.stWaitList));
                 if(pstTask == null){
                     // 임계 영역 끝
-                    kUnlockForSystemData(bPreviousFlag);
+                    kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
                     break;
                 }
                 
@@ -713,7 +719,7 @@ void kIdleTask(){
                         kAddListToTail(&(gs_stScheduler.stWaitList), pstTask);
 
                         // 임계 영역 끝
-                        kUnlockForSystemData(bPreviousFlag);
+                        kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
                         continue;
                     }
                     // 프로세스를 종료해야 하므로 할당받은 메모리 영역을 삭제
@@ -732,7 +738,7 @@ void kIdleTask(){
                 qwTaskID = pstTask->stLink.qwID;
                 kFreeTCB(qwTaskID);
                 // 임계 영역 끝
-                kUnlockForSystemData(bPreviousFlag);
+                kUnlockForSpinLock(&(gs_stScheduler.stSpinLock));
                 kPrintf("idle: task ID[0x%q] is completely ended.\n", pstTask->stLink.qwID);
                 
             }
