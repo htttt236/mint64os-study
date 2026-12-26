@@ -58,11 +58,11 @@ void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry)
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xfec00000)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
         IOAPIC_REGISTERINDEX_HIGHIOREDIRECTIONTABLE + iINTIN * 2;
     // I/O 윈도우 레지스터(0xfec00010)에서 상위 I/O 리다이렉션 테이블 레지스터의 
     // 값을 읽음
-    *pqwData = *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW);
+    *pqwData = *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW);
     *pqwData = *pqwData << 32;
 
      //--------------------------------------------------------------------------
@@ -72,11 +72,11 @@ void kReadIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry)
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xfec00000)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
         IOAPIC_REGISTERINDEX_LOWIOREDIRECTIONTABLE + iINTIN * 2;
     // I/O 윈도우 레지스터(0xfec00010)에서 하위 I/O 리다이렉션 테이블 레지스터의
     // 값을 읽음
-    *pqwData |= *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW);
+    *pqwData |= *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW);
 }
 
 // 인터럽트 입력 핀(INTIN)에 해당하는 I/O 리다이렉션 테이블에 값을 씀
@@ -98,11 +98,11 @@ void kWriteIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry)
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xfec00000)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) = 
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) = 
         IOAPIC_REGISTERINDEX_HIGHIOREDIRECTIONTABLE + iINTIN * 2;
     // I/O 윈도우 레지스터(0xfec00010)에 상위 I/O 리다이렉션 테이블 레지스터의
     // 값을 씀
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW) = *pqwData >> 32;
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW) = *pqwData >> 32;
     
     //--------------------------------------------------------------------------
     // I/O 리다이렉션 테이블에 하위 4바이트를 씀
@@ -111,11 +111,11 @@ void kWriteIOAPICRedirectionTable(int iINTIN, IOREDIRECTIONTABLE* pstEntry)
     //--------------------------------------------------------------------------
     // I/O 레지스터 선택 레지스터(0xfec00000)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 인덱스를 전송
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOREGISTERSELECTOR) =
         IOAPIC_REGISTERINDEX_LOWIOREDIRECTIONTABLE + iINTIN * 2 ;
     // I/O 윈도우 레지스터(0xfec00010)에 하위 I/O 리다이렉션 테이블 레지스터의
     // 값을 씀
-    *(dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW) = *pqwData;
+    *(volatile dword*)(qwIOAPICBaseAddress + IOAPIC_REGISTER_IOWINDOW) = *pqwData;
 }
 
 // I/O APIC에 연결된 모든 인터럽트 핀을 마스크하여 인터럽트가 전달되지 않도록 함

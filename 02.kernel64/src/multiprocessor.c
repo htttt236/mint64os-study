@@ -66,7 +66,7 @@ static bool kWakeUpApplicationProcessor(){
     // 제외한 나머지 코어에 INIT IPI를 전송
     // AP(Application Processor)는 보호 모드 커널(0x10000)에서 시작
     // All Excluding Self, Edge Trigger, Assert, Physical Destination, INIT
-    *(dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) =
+    *(volatile dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) =
         APIC_DESTINATIONSHORTHAND_ALLEXCLUDINGSELF | APIC_TRIGGERMODE_EDGE |
         APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL | APIC_DELIVERYMODE_INIT;
 
@@ -75,7 +75,7 @@ static bool kWakeUpApplicationProcessor(){
 
     // 하위 인터럽트 커맨드 레지스터(0xfee00300)에서 전달 상태 비트(비트12)를
     // 확인하여 성공 여부 판별
-    if(*(dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) &
+    if(*(volatile dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) &
         APIC_DELIVERYSTATUS_PENDING)
     {
         // 타이머 인터럽트가 1초에 1000번 발생하도록 재설정
@@ -96,7 +96,7 @@ static bool kWakeUpApplicationProcessor(){
         // 보호 모드 커널이 시작하는 0x10000에서 실행시키려고 0x10(0x10000 / 4KB)를
         // 인터럽트 벡터로 설정
         // All Excluding Self, Edge Trigger, Assert, Physical Destination, Start Up
-        *(dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) =
+        *(volatile dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) =
             APIC_DESTINATIONSHORTHAND_ALLEXCLUDINGSELF | APIC_TRIGGERMODE_EDGE |
             APIC_LEVEL_ASSERT | APIC_DESTINATIONMODE_PHYSICAL |
             APIC_DELIVERYMODE_STARTUP | 0x10;
@@ -106,7 +106,7 @@ static bool kWakeUpApplicationProcessor(){
 
         // 하위 인터럽트 커맨드 레지스터(0xfee00300)에서 전달 상태 비트(비트12)를
         // 확인하여 성공 여부 판별
-        if(*(dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) &
+        if(*(volatile dword*)(qwLocalAPICBaseAddress + APIC_REGISTER_ICR_LOWER) &
             APIC_DELIVERYSTATUS_PENDING)
         {
             // 타이머 인터럽트가 1초에 1000번 발생하도록 재설정
@@ -154,5 +154,5 @@ byte kGetAPICID()
     }
 
     // APIC ID 레지스터의 bit 24~31의 값을 반환
-    return *((dword*)g_qwAPICIDAddress) >> 24;
+    return *((volatile dword*)g_qwAPICIDAddress) >> 24;
 }
