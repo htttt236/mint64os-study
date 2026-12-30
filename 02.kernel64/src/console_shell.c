@@ -70,6 +70,8 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] =
     {"showirqintinmap", "Show IRQ->INITIN Mapping Table", kShowIRQINTINMappingTable},
     {"showintproccount", "Show Interrupt Processing Count", kShowInterruptProcessingCount},
     {"startintloadbal", "Start Interrupt Load Balancing", kStartInterruptLoadBalancing},
+    {"starttaskloadbal", "Start Task Load Balancing", kStartTaskLoadBalancing},
+    {"changeaffinity", "Change Task Affinity, ex)changeaffinity 1(ID) 0xFF(Affinity)", kChangeTaskAffinity},
 };
 
 // 셸의 메인 루프
@@ -410,7 +412,7 @@ static void kTestTask1(){
     TCB* pstRunningTask;
 
     // 자신의 ID를 얻어서 화면 오프셋으로 사용
-    pstRunningTask = kGetRunningTask();
+    pstRunningTask = kGetRunningTask(kGetAPICID());
     iMargin = (pstRunningTask->stLink.qwID & 0xffffffff) % 10;
 
     // 화면 네 귀퉁이를 돌면서 문자 출력
@@ -464,7 +466,7 @@ static void kTestTask2(){
     char vcData[4] = {'-', '\\', '|', '/'};
 
     // 자신의 ID를 얻어서 화면 오프셋으로 사용
-    pstRunningTask = kGetRunningTask();
+    pstRunningTask = kGetRunningTask(kGetAPICID());
     iOffset = (pstRunningTask->stLink.qwID & 0xffffffff) * 2;
     iOffset = CONSOLE_WIDTH * CONSOLE_HEIGHT - (iOffset % (CONSOLE_WIDTH * CONSOLE_HEIGHT));
 
@@ -476,6 +478,41 @@ static void kTestTask2(){
         i++;
 
         // 다른 태스크로 전환
+        kSchedule();
+    }
+}
+
+// 태스크 3
+// 자신이 수행되는 코어의 ID가 변경될 때마다 자신의 태스크 ID와 코어의 ID를 출력
+static void kTestTask3()
+{
+    qword qwTaskID;
+    TCB* pstRunningTask;
+    byte bLastLocalAPICID;
+    qword qwLastTick;
+
+    // 자신의 태스크 자료구조를 저장
+    pstRunningTask = kGetRunningTask(kGetAPICID());
+    qwTaskID = pstRunningTask->stLink.qwID;
+    kPrintf("Test Task 3 Started. Task ID = 0x%q, Local APIC ID = 0x%x\n", 
+            qwTaskID, kGetAPICID());
+    
+    // 현재 수행 중인 로컬 APIC ID를 저장하였다가 태스크가 부하 분산되어 다른 코어로
+    // 옮겨갔을 때 메시지를 출력
+    bLastLocalAPICID = kGetAPICID();
+    
+    while( 1 )
+    {
+        // 이전에 수행되었던 코어와 현재 수행하는 코어가 다르면 메시지를 출력
+        if(bLastLocalAPICID != kGetAPICID())
+        {
+            kPrintf("Core Changed. Task ID = 0x%q, Previous Local APIC ID = 0x%x "
+                     "Current = 0x%x\n", qwTaskID, bLastLocalAPICID, kGetAPICID());
+            
+            // 현재 수행중인 코어의 ID를 변경
+            bLastLocalAPICID = kGetAPICID();
+        }
+        
         kSchedule();
     }
 }
@@ -496,8 +533,9 @@ static void kCreateTestTask(const char* pcParameterBuffer){
     // 타입 1 태스크 생성
     case 1:
         for(i=0; i<kAToI(vcCount, 10); i++){
-            if(kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                           (qword)kTestTask1) == null){
+            if(kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kTestTask1,
+                            TASK_LOADBALANCINGID) == null)
+            {
                 break;
             }
         }
@@ -509,12 +547,26 @@ static void kCreateTestTask(const char* pcParameterBuffer){
     default:
         for(i=0; i<kAToI(vcCount, 10); i++){
             if(kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0,
-                           (qword)kTestTask2) == null){
+                           (qword)kTestTask2, TASK_LOADBALANCINGID) == null){
                 break;
             }
         }
 
         kPrintf("task2 %d created\n", i);
+        break;
+
+    // 타입 3 태스크 생성
+    case 3:
+        for(i = 0 ; i < kAToI( vcCount, 10); i ++)
+        {    
+            if(kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kTestTask3,
+                             TASK_LOADBALANCINGID) == null)
+            {
+                break;
+            }
+            kSchedule();
+        }
+        kPrintf("Task3 %d Created\n", i);
         break;
     }
 }
@@ -555,27 +607,75 @@ static void kChangeTaskPriority(const char* pcParameterBuffer){
 static void kShowTaskList(const char* pcParameterBuffer){
     TCB* pstTCB;
     int iCount = 0;
+    int iTotalTaskCount = 0;
+    char vcBuffer[20];
+    int iRemainLength;
+    int iProcessorCount;
 
-    kPrintf("=========== task total count [%d] ===========\n", kGetTaskCount());
-    for(int i=0; i<TASK_MAXCOUNT; i++){
-        // TCB를 구해서 TCB가 사용 중이면 ID를 출력
-        pstTCB = kGetTCBInTCBPool(i);
-        if((pstTCB->stLink.qwID >> 32) != 0){
-            // 태스크가 10개 출력될 때마다, 계속 태스크 정보를 표시할지 여부를 확인
-            if((iCount != 0) && (iCount % 10) == 0){
-                kPrintf("press any key to continue... ('q' is exit) : ");
-                if(kGetch() == 'q'){
+    // 코어 수만큼 루프를 돌면서 각 스케줄러에 있는 태스크의 수를 더함
+    iProcessorCount = kGetProcessorCount();
+
+    for(int i=0; i<iProcessorCount; i++)
+    {
+        iTotalTaskCount += kGetTaskCount(i);
+    }
+
+    kPrintf("=========== task total count [%d] ===========\n", iTotalTaskCount);
+    for(int i=0; i<TASK_MAXCOUNT; i++)
+    {   
+        // 코어가 2개 이상이면 각 스케줄러 별로 개수를 출력
+        if(iProcessorCount > 1)
+        {
+            // 각 스케줄러 별로 태스크의 개수를 출력
+            for(int i=0; i<iProcessorCount; i++)
+            {
+                if((i!=0) && ((i%4) == 0))
+                {
                     kPrintf("\n");
-                    break;
                 }
-                kPrintf("\n");
+                kSprintf(vcBuffer, "Core %d : %d", i, kGetTaskCount(i));
+                kPrintf(vcBuffer);
+
+                // 출력하고 남은 공간을 모두 스페이스바로 채움
+                iRemainLength = 19 - kStrLen(vcBuffer);
+                kMemSet(vcBuffer, ' ', iRemainLength);
+                vcBuffer[iRemainLength] = '\0';
+                kPrintf(vcBuffer);
             }
-            kPrintf("[%d] Task ID[0x%q], Priority[%d], Flags[0x%q], Thread[%d]\n", 1 + iCount++,
-                    pstTCB->stLink.qwID, GETPRIORITY(pstTCB->qwFlags), pstTCB->qwFlags,
-                    kGetListCount(&(pstTCB->stChildThreadList)));
-            kPrintf("    Parent PID[0x%q], Memory Address[0x%q], Size[0x%q]\n",
-                    pstTCB->qwParentProcessID, pstTCB->pvMemoryAddress, pstTCB->qwMemorySize);
+
+            kPrintf("\nPress any key to continue... ('q' is exit) : ");
+            if(kGetch() == 'q')
+            {
+                kPrintf("\n");
+                return ;
+            }
+            kPrintf("\n\n");
         }
+
+        for(int i=0; i<TASK_MAXCOUNT; i++)
+        {
+            // TCB를 구해서 TCB가 사용 중이면 ID를 출력
+            pstTCB = kGetTCBInTCBPool(i);
+            if((pstTCB->stLink.qwID >> 32) != 0){
+                // 태스크가 6개 출력될 때마다, 계속 태스크 정보를 표시할지 여부를 확인
+                if((iCount != 0) && (iCount % 6) == 0){
+                    kPrintf("press any key to continue... ('q' is exit) : ");
+                    if(kGetch() == 'q'){
+                        kPrintf("\n");
+                        break;
+                    }
+                    kPrintf("\n");
+                }
+                kPrintf("[%d] Task ID[0x%q], Priority[%d], Flags[0x%q], Thread[%d]\n", 1 + iCount++,
+                        pstTCB->stLink.qwID, GETPRIORITY(pstTCB->qwFlags), pstTCB->qwFlags,
+                        kGetListCount(&(pstTCB->stChildThreadList)));
+                kPrintf("    Core ID[0x%X] CPU Affinity[0x%X]\n", pstTCB->bAPICID, pstTCB->bAffinity);
+                kPrintf("    Parent PID[0x%q], Memory Address[0x%q], Size[0x%q]\n",
+                        pstTCB->qwParentProcessID, pstTCB->pvMemoryAddress, pstTCB->qwMemorySize);
+            }
+        }
+        // TCB를 구해서 TCB가 사용 중이면 ID를 출력
+        
     }
 }
 
@@ -640,7 +740,29 @@ static void kKillTask(const char* pcParameterBuffer){
 
 // 프로세서의 사용률 표시
 static void kCPULoad(const char* pcParameterBuffer){
-    kPrintf("processor load: %d%%\n", kGetProcessorLoad());
+    char vcBuffer[50];
+    int iRemainLength;
+
+     kPrintf("================= Processor Load =================\n"); 
+    
+    // 각 코어 별로 부하를 출력
+    for(int i=0; i<kGetProcessorCount(); i++ )
+    {
+        if((i!=0) && ((i%4) == 0))
+        {
+            kPrintf("\n");
+        }
+        
+        kSprintf(vcBuffer, "Core %d : %d%%", i, kGetProcessorLoad(i));
+        kPrintf("%s", vcBuffer);
+        
+        // 출력하고 남은 공간을 모두 스페이스바로 채움
+        iRemainLength = 19 - kStrLen(vcBuffer);
+        kMemSet(vcBuffer, ' ', iRemainLength);
+        vcBuffer[iRemainLength] = '\0';
+        kPrintf(vcBuffer);
+    }
+    kPrintf("\n");
 }
 
 // 뮤텍스 테스트용 뮤텍스와 변수
@@ -660,7 +782,7 @@ static void kPrintNumberTask(){
     // 루프를 돌며넛 숫자를 출력
     for(int i=0; i<5; i++){
         kLock(&(gs_stMutex));
-        kPrintf("task ID [0x%q] value[%d]\n", kGetRunningTask()->stLink.qwID, gs_qwAdder);
+        kPrintf("task ID [0x%q] value[%d]\n", kGetRunningTask(kGetAPICID())->stLink.qwID, gs_qwAdder);
 
         gs_qwAdder += 1;
         kUnlock(&(gs_stMutex));
@@ -689,7 +811,7 @@ static void kTestMutex(const char* pcParameterBuffer){
 
     for(i=0; i<3; i++){
         // 뮤텍스를 테스트하는 테스크를 3개 생성
-        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kPrintNumberTask);
+        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kPrintNumberTask, kGetAPICID());
     }
     kPrintf("wait until %d task end...\n", i);
     kGetch();
@@ -698,7 +820,7 @@ static void kTestMutex(const char* pcParameterBuffer){
 // 태스크 2를 자신의 스레드로 생성하는 테스크
 static void kCreateThreadTask(){
     for(int i=0; i<3; i++){
-        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kTestTask2);
+        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kTestTask2, TASK_LOADBALANCINGID);
     }
     while(true){
         kSleep(1);
@@ -710,7 +832,7 @@ static void kTestThread(const char* pcParameterBuffer){
     TCB* pstProcess;
 
     pstProcess = kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_PROCESS, (void*)0xeeeeeeee, 0x1000,
-                             (qword)kCreateThreadTask);
+                             (qword)kCreateThreadTask, TASK_LOADBALANCINGID);
     if(pstProcess != null){
         kPrintf("process [0x%q] create success\n", pstProcess->stLink.qwID);
     }
@@ -761,7 +883,7 @@ static void kMatrixProcess(){
     int i;
     for(i=0; i<300; i++){
         if(kCreateTask(TASK_FLAGS_THREAD | TASK_FLAGS_LOW, 0, 0,
-                        (qword)kDropCharactorThread) == null){
+                        (qword)kDropCharactorThread, TASK_LOADBALANCINGID) == null){
             
             break;
         }
@@ -779,7 +901,7 @@ static void kShowMatrix(const char* pcParameterBuffer){
     TCB* pstProcess;
 
     pstProcess = kCreateTask(TASK_FLAGS_PROCESS | TASK_FLAGS_LOW, (void*)0xe00000, 0xe00000,
-                             (qword)kMatrixProcess);
+                             (qword)kMatrixProcess, TASK_LOADBALANCINGID);
     if(pstProcess != null){
         kPrintf("matrix process [0x%q] create success\n");
 
@@ -804,7 +926,7 @@ static void kFPUTestTask(void){
     char vcData[4] = {'-', '\\', '|', '/'};
     CHARACTER* pstScreen = (CHARACTER*) CONSOLE_VIDEOMEMORYADDRESS;
 
-    pstRunningTask = kGetRunningTask();
+    pstRunningTask = kGetRunningTask(kGetAPICID());
 
     // 자신의 ID를 얻어서 화면 오프셋으로 사용
     iOffset = (pstRunningTask->stLink.qwID & 0xffffffff) * 2;
@@ -853,7 +975,7 @@ static void kTestPIE(const char* pcParameterBuffer){
             ((qword)(dResult*100) % 10));
     // 실수를 계산하는 태스크를 생성
     for(int i = 0; i<100; i++){
-        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kFPUTestTask);
+        kCreateTask(TASK_FLAGS_LOW | TASK_FLAGS_THREAD, 0, 0, (qword)kFPUTestTask, TASK_LOADBALANCINGID);
     }
 }
 
@@ -934,7 +1056,7 @@ static void kRandomAllocationTask(){
     int i, j;
     int iY;
 
-    pstTask = kGetRunningTask();
+    pstTask = kGetRunningTask(kGetAPICID());
     iY = (pstTask->stLink.qwID) % 15 + 9;
     
     for(j=0; j<10; j++){
@@ -988,7 +1110,8 @@ static void kTestRandomAllocation(const char* pcParameterBuffer){
     int i;
 
     for(i=0; i<1000; i++){
-        kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD, 0, 0, (qword)kRandomAllocationTask);
+        kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD, 0, 0, (qword)kRandomAllocationTask,
+                    TASK_LOADBALANCINGID);
     }
 }
 
@@ -2259,4 +2382,59 @@ static void kStartInterruptLoadBalancing(const char* pcParameterBuffer)
 {
     kPrintf("Start Interrupt Load Balancing\n");
     kSetInterruptLoadBalancing(true);
+}
+
+// 태스크 부하 분산 기능을 시작
+static void kStartTaskLoadBalancing(const char* pcParameterBuffer)
+{
+    kPrintf("Start Task Load Balancing\n");
+    for(int i=0; i<MAXPROCESSORCOUNT; i++)
+    {
+        kSetTaskLoadBalancing(i, true);
+    }
+}
+
+// 태스크의 프로세서 친화도를 변경
+static void kChangeTaskAffinity(const char* pcParameterBuffer)
+{
+    PARAMETERLIST stList;
+    char vcID[30];
+    char vcAffinity[30];
+    qword qwID;
+    byte bAffinity;
+
+    // 파라미터를 추출
+    kInitializeParameter(&stList, pcParameterBuffer);
+    kGetNextParameter(&stList, vcID);
+    kGetNextParameter(&stList, vcAffinity);
+    
+    // 태스크 ID 필드 추출
+    if(kMemCmp(vcID, "0x", 2) == 0)
+    {
+        qwID = kAToI(vcID + 2, 16);
+    }
+    else
+    {
+        qwID = kAToI(vcID, 10);
+    }
+    
+    // 프로세서 친화도(Affinity) 추출
+    if(kMemCmp(vcID, "0x", 2) == 0)
+    {
+        bAffinity = kAToI(vcAffinity + 2, 16);
+    }
+    else
+    {
+        bAffinity = kAToI(vcAffinity, 10);
+    }
+    
+    kPrintf("Change Task Affinity ID [0x%q] Affinity[0x%x] ", qwID, bAffinity);
+    if( kChangeProcessorAffinity(qwID, bAffinity) == true)
+    {
+        kPrintf("Success\n");
+    }
+    else
+    {
+        kPrintf("Fail\n");
+    }
 }

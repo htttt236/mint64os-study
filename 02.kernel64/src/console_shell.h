@@ -47,6 +47,7 @@ static void kMeasureProcessorSpeed(const char* pcParameterBuffer);
 static void kShowDateAndTime(const char* pcParameterBuffer);
 static void kTestTask1();
 static void kTestTask2();
+static void kTestTask3();
 static void kCreateTestTask(const char* pcParameterBuffer);
 static void kChangeTaskPriority(const char* pcParameterBuffer);
 static void kShowTaskList(const char* pcParameterBuffer);
@@ -83,6 +84,8 @@ static void kStartSymmetricIOMode(const char* pcParameterBuffer);
 static void kShowIRQINTINMappingTable(const char* pcParameterBuffer);
 static void kShowInterruptProcessingCount(const char* pcParameterBuffer);
 static void kStartInterruptLoadBalancing(const char* pcParameterBuffer);
+static void kStartTaskLoadBalancing(const char* pcParameterBuffer);
+static void kChangeTaskAffinity(const char* pcParameterBuffer);
 
 
 

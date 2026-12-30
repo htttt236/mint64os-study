@@ -79,6 +79,10 @@
 #define GETTCBFROMTHREADLINK( x )   ( TCB* ) ( ( qword ) ( x ) - offsetof( TCB, \
                                       stThreadLink ) )
 
+// 프로세서 친화도 필드에 아래의 값이 설정되면, 해당 태스크는 특별한 요구사항이 없는 
+// 것으로 판단하고 태스크 부하 분산 수행
+#define TASK_LOADBALANCINGID    0xFF
+
 
 #pragma pack(push, 1)
 
@@ -123,12 +127,21 @@ typedef struct kTaskControlBlockStruct{
     // FPU 사용 여부
     bool bFPUUsed;
 
+    // 프로세서 친화도(Affinity)
+    byte bAffinity;
+
+    // 현재 태스크를 수행하는 코어의 로컬 APIC ID
+    byte bAPICID;
+
     // TCB 전체를 16바이트 배수로 맞추기 위한 패딩
-    byte vcPadding[11];
+    byte vcPadding[9];
 }TCB;
 
 // TCB 풀의 상태를 관리하는 자료구조
 typedef struct kTCBPoolManagerStruct{
+    // 자료구조 동기화를 위한 스핀락
+    SPINLOCK stSpinLock;
+
     // 태스크 풀에 대한 정보
     TCB* pstStartAddress;
     int iMaxCount;
@@ -166,6 +179,9 @@ typedef struct kSchedulerStruct{
 
     // 마지막으로 FPU를 사용한 태스크의 ID
     qword qwLastFPUUsedTaskID;
+
+    // 부하 분산 기능 사용 여부
+    bool bUseLoadBalancing;
 }SCHEDULER;
 
 #pragma pack(pop)
@@ -175,35 +191,40 @@ static void kInitializeTCBPool();
 static TCB* kAllocateTCB();
 static void kFreeTCB(qword qwID);
 TCB* kCreateTask(qword qwFlags, void* pvMemoryAddress, qword qwMemorySize,
-                 qword qwEntryPointAddress);
+                 qword qwEntryPointAddress, byte bAffinity);
 static void kSetUpTask(TCB* pstTCB, qword qwFlags, qword qwEntryPointAddress,
     void* pvStackAddress, qword qwStackSize);
 
 void kInitializeScheduler();
-void kSetRunningTask(TCB* pstTask);
-TCB* kGetRunningTask();
-static TCB* kGetNextTaskToRun();
-static bool kAddTaskToReadyList(TCB* pstTask);
-static TCB* kRemoveTaskFromReadyList(qword qwTaskID);
+void kSetRunningTask(byte bAPICID, TCB* pstTask);
+TCB* kGetRunningTask(byte bAPICID);
+static TCB* kGetNextTaskToRun(byte bAPICID);
+static bool kAddTaskToReadyList(byte bAPICID, TCB* pstTask);
+static TCB* kRemoveTaskFromReadyList(byte bAPICID, qword qwTaskID);
+static bool kFindSchedulerOfTaskAndLock(qword qwTaskID, byte* pbAPICID);
 bool kChangePriority(qword qwTaskID, byte bPriority);
 void kSchedule();
 bool kScheduleInInterrupt();
-void kDecreaseProcessorTime();
-bool kIsProcessorTimeExpired();
+void kDecreaseProcessorTime(byte bAPICID);
+bool kIsProcessorTimeExpired(byte bAPICID);
 bool kEndTask(qword qwTaskID);
 void kExitTask();
-int kGetReadyTaskCount();
-int kGetTaskCount();
+int kGetReadyTaskCount(byte bAPICID);
+int kGetTaskCount(byte bAPICID);
 TCB* kGetTCBInTCBPool(int iOffset);
 bool kIsTaskExist(qword qwID);
-qword kGetProcessorLoad();
+qword kGetProcessorLoad(byte bAPICID);
 static TCB* kGetProcessByThread(TCB* pstThread);
+void kAddTaskToSchedulerWithLoadBalancing(TCB* pstTask);
+static byte kFindSchedulerOfMinimumTaskCount(const TCB* pstTask);
+void kSetTaskLoadBalancing(byte bAPICID, bool bUseLoadBalancing);
+bool kChangeProcessorAffinity(qword qwTaskID, byte bAffinity);
 
 void kIdleTask();
-void kHaltProcessorByLoad();
+void kHaltProcessorByLoad(byte bAPICID);
 
-qword kGetLastFPUUsedTaskID();
-void kSetLastFPUUsedTaskID(qword qwTaskID);
+qword kGetLastFPUUsedTaskID(byte bAPICID);
+void kSetLastFPUUsedTaskID(byte bAPICID, qword qwTaskID);
 
 
 #endif /*__TASK_H__*/
