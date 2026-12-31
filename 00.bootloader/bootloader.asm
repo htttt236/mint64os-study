@@ -10,12 +10,13 @@ jmp 0x0000:start
 TOTAL_SECTOR_COUNT:    dw MACRO_TOTAL_SECTOR_COUNT
 KERNEL32_SECTOR_COUNT: dw MACRO_KERNEL32_SECTOR_COUNT
 BOOTSTRAP_PROCESSOR:   db 0x01  ; Bootstrap Processor인지 여부
+START_GRAPHIC_MODE:    db 0x01   ; 그래픽 모드로 시작하는지 여부
 
 start:
     xor ax, ax
     mov ds, ax
     mov ss, ax
-    mov bp, 0x9000
+    mov bp, 0xfffe
     mov sp, bp
 
     call clear_display
@@ -35,10 +36,17 @@ start:
     call print
     add sp, 2
 
+    call vbe
+    cmp byte [START_GRAPHIC_MODE], 0x00     ; 그래픽 모드 시작하는지 여부 확인
+    je jump                                 ; 0x00과 같다면 바로 보호 모드로 전환
+    call start_graphic_mode
+
+jump:
     jmp 0x1000:0x0000
 
 %include "print.inc"
 %include "disk.inc"
+%include "vbe.inc"
 
 MSG_BOOTLOADER_START db "Bootloader Start", 0
 MSG_DISK_LOAD db "Disk loading... ", 0

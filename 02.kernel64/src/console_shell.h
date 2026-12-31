@@ -34,6 +34,7 @@ void kStartConsoleShell();
 void kExecuteCommand(const char* pcCommandBuffer);
 void kInitializeParameter(PARAMETERLIST* pstList, const char* pcParameter);
 int kGetNextParameter(PARAMETERLIST* pstList, char* pcParameter);
+qword kRandom();
 
 static void kHelp(const char* pcCommandBuffer);
 static void kCls(const char* pcParameterBuffer);
@@ -86,7 +87,7 @@ static void kShowInterruptProcessingCount(const char* pcParameterBuffer);
 static void kStartInterruptLoadBalancing(const char* pcParameterBuffer);
 static void kStartTaskLoadBalancing(const char* pcParameterBuffer);
 static void kChangeTaskAffinity(const char* pcParameterBuffer);
-
+static void kShowVBEModeInfo(const char* pcParameterBuffer);
 
 
 #endif /*__CONSOLE_SHELL__*/
