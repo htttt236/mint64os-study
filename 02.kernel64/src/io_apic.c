@@ -2,6 +2,7 @@
 #include "mp_configuration_table.h"
 #include "pic.h"
 #include "utility.h"
+#include "console.h"
 
 // I/O APIC를 관리하는 자료구조
 static IOAPICMANAGER gs_stIOAPICManager;

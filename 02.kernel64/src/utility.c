@@ -41,6 +41,35 @@ void kMemSet(void* pvDestination, byte bData, int iSize){
 }
 */
 
+// 메모리를 16bit 특정 값으로 채움
+// iSize는 채울 16bit 데이터의 개수를 의미
+void kMemSetWord(void* pvDestination, word wData, int iWordSize)
+{
+    int i;
+    qword qwData;
+    int iRemainWordStartOffset;
+
+    // 8바이트에 word 데이터를 채움
+    qwData = 0;
+    for(i=0; i<4; i++)
+    {
+        qwData = (qwData << 16) | wData;
+    }
+
+    // 8바이트씩 먼저 채움, word 데이터를 4개씩 한꺼번에 채울 수 있음
+    for(i=0; i<(iWordSize/4); i++)
+    {
+        ((qword*)pvDestination)[i] = qwData;
+    }
+
+    // 8바이트씩 채우고 남은 부분을 마무리
+    iRemainWordStartOffset = i * 4;
+    for(i=0; i<(iWordSize % 4); i++)
+    {
+        ((word*)pvDestination)[iRemainWordStartOffset++] = wData;
+    }
+}
+
 // 메모리 복사
 int kMemCpy(void* pvDestination, const void* pvSource, int iSize)
 {

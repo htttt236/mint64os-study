@@ -8,6 +8,7 @@
 #define MAX( x, y )     ( ( ( x ) > ( y ) ) ? ( x ) : ( y ) )
 
 void kMemSet(void* pvDestination, byte bData, int iSize);
+void kMemSetWord(void* pvDestination, word wData, int iWordSize);
 int kMemCpy(void* pvDestination, const void* pvSource, int iSize);
 int kMemCmp(const void* pvDestination, const void* pvSource, int iSize);
 bool kSetInterruptFlag(bool bEnableInterrupt);

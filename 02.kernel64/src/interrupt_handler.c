@@ -9,6 +9,7 @@
 #include "harddisk.h"
 #include "local_apic.h"
 #include "io_apic.h"
+#include "mp_configuration_table.h"
 
 // 인터럽트 핸들러 자료구조
 static INTERRUPTMANAGER gs_stInterruptManager;
